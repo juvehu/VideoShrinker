@@ -10,6 +10,7 @@ A single-page tool that re-encodes videos to a smaller resolution and file size 
 - Output resolution by short side: Original, 1080p, 720p, 540p, 480p (portrait clips handled)
 - Size by **target MB** (default 12 MB, under WhatsApp's ~16 MB re-compression limit) or by quality level
 - H.264 output using the browser's hardware encoder where available
+- **Trim** each clip with a two-handle slider over a preview, by typing start/end times, or from the preview's playhead; the target size applies to the trimmed length
 - Remove-audio option; otherwise AAC/Opus audio is copied unchanged
 - Editable output file name, preview player, per-file Download and **Download all**
 - **Drag to folder** (Chrome/Edge) and an **output folder** that converted files save into automatically (Chrome/Edge)

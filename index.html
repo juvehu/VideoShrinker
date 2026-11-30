@@ -84,6 +84,29 @@ input:focus-visible, select:focus-visible, button:focus-visible { outline: 2px s
 .drag[aria-disabled="true"] { opacity: .4; cursor: not-allowed; border-color: var(--line); color: var(--muted); }
 .drag:active { cursor: grabbing; }
 .saved:empty { display: none; }
+.trim { border-top: 1px solid var(--line); padding-top: 10px; }
+.trim summary { cursor: pointer; display: flex; gap: 10px; align-items: baseline; list-style: none; width: fit-content; }
+.trim summary::-webkit-details-marker { display: none; }
+.trim summary::before { content: "▸"; color: var(--accent); display: inline-block; transition: transform .15s; }
+.trim[open] summary::before { transform: rotate(90deg); }
+.trimInfo { font-size: 0.8rem; color: var(--muted); }
+.trim-body { display: grid; gap: 10px; padding-top: 12px; min-width: 0; }
+.srcvid { width: 100%; max-height: 320px; background: #000; border-radius: 6px; }
+.track { position: relative; height: 34px; margin: 0 8px; touch-action: none; cursor: pointer; user-select: none; -webkit-user-select: none; }
+.track::before { content: ""; position: absolute; left: 0; right: 0; top: 13px; height: 8px; border-radius: 4px; background: var(--line); }
+.sel { position: absolute; top: 13px; height: 8px; background: var(--accent); border-radius: 4px; }
+.ph { position: absolute; top: 5px; left: 0; width: 2px; height: 24px; margin-left: -1px; background: var(--fg); opacity: .55; pointer-events: none; }
+.h {
+  position: absolute; top: 3px; width: 16px; height: 28px; margin-left: -8px; border-radius: 5px;
+  background: var(--surface); border: 2px solid var(--accent); cursor: ew-resize; touch-action: none;
+}
+.h::after { content: ""; position: absolute; left: 3px; right: 3px; top: 7px; bottom: 7px; border-left: 2px solid var(--accent); border-right: 2px solid var(--accent); pointer-events: none; }
+.h:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.trim-ticks { display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--muted); margin: -6px 0 0; }
+.trim-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.trim-row input[type=text] { width: 7.5em; font-family: var(--font-mono); font-size: 0.85rem; }
+.trim-row input.bad { border-color: var(--err); }
+.tlen { padding: 7px 0; font-size: 0.9rem; }
 .drop {
   border: 2px dashed var(--line); border-radius: 10px; padding: 26px 16px; text-align: center;
   color: var(--muted); cursor: pointer; transition: border-color .15s, background .15s;
@@ -2169,15 +2192,17 @@ function plan(item) {
   const keepAudio = !s.removeAudio && src.audio && src.audioCopyable;
   const aBits = keepAudio ? (src.audioBitrate || 128000) : 0;
   const pixRate = ow * oh * src.fps;
+  const dur = item.trim ? item.trim.end - item.trim.start : src.duration;
+  const trimmed = dur < src.duration - 0.001;
   let vbr;
-  if (s.mode === "target") vbr = (s.targetMB * 1e6 * 8 * 0.96) / src.duration - aBits;
+  if (s.mode === "target") vbr = (s.targetMB * 1e6 * 8 * 0.96) / dur - aBits;
   else vbr = pixRate * s.bpp;
   const cap = Math.min(pixRate * 0.1, src.videoBitrate ? src.videoBitrate * 0.9 : Infinity);
   const capped = vbr > cap;
   vbr = Math.round(Math.max(150000, Math.min(vbr, cap)));
-  const est = (vbr + aBits) * src.duration / 8 * 1.01;
+  const est = (vbr + aBits) * dur / 8 * 1.01;
   const label = (scale === 1 ? Math.min(ow, oh) : s.short) + "p";
-  return { ow, oh, vbr, aBits, keepAudio, est, capped, label, s };
+  return { ow, oh, vbr, aBits, keepAudio, est, capped, label, s, dur, trimmed };
 }
 
 /* ---------- UI per file ---------- */
@@ -2201,9 +2226,31 @@ function renderItem(item) {
     <div class="item-head"><span class="item-name"></span><span class="pill">Reading…</span></div>
     <div class="specs">Reading file…</div>
     <div class="plan mono"></div>
+    <details class="trim" hidden>
+      <summary><span class="label">Trim</span><span class="trimInfo mono">Full length</span></summary>
+      <div class="trim-body">
+        <video class="srcvid" controls playsinline preload="metadata"></video>
+        <div class="track">
+          <div class="sel"></div><div class="ph"></div>
+          <span class="h h-start" tabindex="0" role="slider" aria-label="Trim start"></span>
+          <span class="h h-end" tabindex="0" role="slider" aria-label="Trim end"></span>
+        </div>
+        <div class="trim-ticks mono"><span>0:00.00</span><span class="tdur"></span></div>
+        <div class="trim-row">
+          <div class="field"><label class="label" for="ts-${item.id}">Start</label><input type="text" class="ts" id="ts-${item.id}" spellcheck="false" inputmode="decimal"></div>
+          <div class="field"><label class="label" for="te-${item.id}">End</label><input type="text" class="te" id="te-${item.id}" spellcheck="false" inputmode="decimal"></div>
+          <div class="field"><span class="label">Length</span><span class="tlen mono"></span></div>
+          <button class="setStart" type="button">Start at playhead</button>
+          <button class="setEnd" type="button">End at playhead</button>
+          <button class="playSel" type="button">▶ Play selection</button>
+          <button class="resetTrim" type="button">Reset</button>
+        </div>
+        <span class="hint">Drag the handles, or type times as m:ss.ss or plain seconds (e.g. 1:05.5 or 65.5). Arrow keys on a handle move one frame, Shift+arrow one second.</span>
+      </div>
+    </details>
     <div class="out">
       <div class="field"><label class="label" for="fn-${item.id}">Save as</label>
-        <input type="text" id="fn-${item.id}" spellcheck="false"></div>
+        <input type="text" class="fname" id="fn-${item.id}" spellcheck="false"></div>
       <button class="convert">Convert</button>
       <button class="primary download" disabled>Download</button>
       <span class="drag" draggable="false" aria-disabled="true" title="Drag this into a folder in Explorer or Finder">⠿ Drag to folder</span>
@@ -2214,7 +2261,7 @@ function renderItem(item) {
     <div class="saved status"></div>`;
   $(".item-name", el).textContent = item.file.name;
   item.base = base;
-  const fn = $("input[type=text]", el);
+  const fn = $(".fname", el);
   fn.addEventListener("input", () => { item.nameEdited = true; });
   $(".convert", el).addEventListener("click", () => enqueue([item]));
   $(".download", el).addEventListener("click", () => outDir ? saveToFolder(item) : download(item));
@@ -2251,6 +2298,7 @@ async function probe(item) {
       `<span>${fmtRate(s.videoBitrate)}</span>` +
       `<span>${s.audio ? "audio " + codecName(s.audioCodec) : "no audio"}</span>`;
     item.state = "ready"; setPill(item, "Ready");
+    setupTrim(item);
     refreshItem(item);
   } catch (e) {
     item.state = "error"; setPill(item, "Can't read", "fail");
@@ -2264,19 +2312,125 @@ async function probe(item) {
 function refreshItem(item) {
   if (!item.src) return;
   const p = plan(item);
-  const fn = $("input[type=text]", item.el);
+  const fn = $(".fname", item.el);
   if (!item.nameEdited) fn.value = `${item.base}_${p.label}.mp4`;
   let audioNote = "";
   if (item.src.audio && !p.s.removeAudio && !item.src.audioCopyable) audioNote = " · audio dropped (format can't be copied)";
   else if (item.src.audio) audioNote = p.keepAudio ? " · audio copied" : " · audio removed";
   $(".plan", item.el).innerHTML =
     `<span class="arrow">→</span> ${p.ow}×${p.oh} · H.264 · ${fmtRate(p.vbr)} · ≈ ${fmtMB(p.est)}${audioNote}` +
+    (p.trimmed ? ` · trimmed to ${fmtT(p.dur)}` : "") +
     (p.capped && p.s.mode === "target" ? ` <span class="hint">(capped: more bits wouldn't look better)</span>` : "");
 }
 function refreshAll() { items.forEach(refreshItem); }
 
+/* ---------- trimming ---------- */
+const fmtT = s => { const m = Math.floor(s / 60), r = s - m * 60; return m + ":" + r.toFixed(2).padStart(5, "0"); };
+function parseTime(str) {
+  str = String(str).trim().replace(",", ".");
+  if (!str) return NaN;
+  const parts = str.split(":");
+  if (parts.length > 3 || parts.some(p => p === "" || isNaN(+p))) return NaN;
+  return parts.reduce((t, p) => t * 60 + +p, 0);
+}
+function syncTrimUI(item) {
+  const el = item.el, D = item.src.duration, { start, end } = item.trim;
+  const pct = v => (v / D * 100) + "%";
+  $(".h-start", el).style.left = pct(start); $(".h-end", el).style.left = pct(end);
+  $(".h-start", el).setAttribute("aria-valuenow", start.toFixed(2));
+  $(".h-end", el).setAttribute("aria-valuenow", end.toFixed(2));
+  const sel = $(".sel", el); sel.style.left = pct(start); sel.style.width = ((end - start) / D * 100) + "%";
+  $(".ts", el).value = fmtT(start); $(".te", el).value = fmtT(end);
+  $(".tlen", el).textContent = fmtT(end - start);
+  const full = start <= 0.001 && end >= D - 0.001;
+  $(".trimInfo", el).textContent = full ? "Full length" : `${fmtT(start)} – ${fmtT(end)} · ${fmtT(end - start)}`;
+}
+function setupTrim(item) {
+  const el = item.el, D = item.src.duration, frame = 1 / item.src.fps;
+  item.trim = { start: 0, end: D };
+  const det = $(".trim", el), vid = $(".srcvid", el), track = $(".track", el);
+  const hs = $(".h-start", el), he = $(".h-end", el), ph = $(".ph", el);
+  det.hidden = false;
+  $(".tdur", el).textContent = fmtT(D);
+  hs.setAttribute("aria-valuemin", "0"); he.setAttribute("aria-valuemax", D.toFixed(2));
+  det.addEventListener("toggle", () => {
+    if (det.open && !item.srcUrl) { item.srcUrl = URL.createObjectURL(item.file); vid.src = item.srcUrl; }
+  });
+  const seek = t => { if (item.srcUrl) { vid.pause(); vid.currentTime = Math.min(t, Math.max(0, D - frame / 2)); } };
+  const apply = (which, val, doSeek = true) => {
+    const gap = Math.min(0.2, D / 2);
+    let { start, end } = item.trim;
+    if (which === "start") start = Math.min(Math.max(0, val), end - gap);
+    else end = Math.max(Math.min(D, val), start + gap);
+    if (start === item.trim.start && end === item.trim.end) { syncTrimUI(item); return; }
+    item.trim = { start, end };
+    syncTrimUI(item);
+    if (doSeek) seek(which === "start" ? start : end);
+    refreshItem(item);
+    if (item.blob) setStatus(item, "Trim changed since this file was converted. Convert again to apply it.", "warn");
+  };
+
+  // dragging on the track
+  let active = null, pending = null;
+  const valAt = e => { const r = track.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * D; };
+  track.addEventListener("pointerdown", e => {
+    if (e.button !== 0) return;
+    const v = valAt(e), { start, end } = item.trim;
+    const pxGap = Math.abs(end - start) / D * track.getBoundingClientRect().width;
+    if ((e.target === hs || e.target === he) && pxGap < 14) { pending = v; active = null; }
+    else if (e.target === hs) active = "start";
+    else if (e.target === he) active = "end";
+    else active = v <= start ? "start" : v >= end ? "end" : (v - start < end - v ? "start" : "end");
+    track.setPointerCapture(e.pointerId);
+    if (active && e.target !== hs && e.target !== he) apply(active, v);
+    (active === "end" ? he : hs).focus({ preventScroll: true });
+    e.preventDefault();
+  });
+  track.addEventListener("pointermove", e => {
+    if (pending !== null) { const v = valAt(e); if (Math.abs(v - pending) < D / 1000) return; active = v < pending ? "start" : "end"; pending = null; }
+    if (active) apply(active, valAt(e));
+  });
+  const stop = () => { active = null; pending = null; };
+  track.addEventListener("pointerup", stop); track.addEventListener("pointercancel", stop);
+
+  // keyboard on handles
+  [[hs, "start"], [he, "end"]].forEach(([h, which]) => h.addEventListener("keydown", e => {
+    const step = e.shiftKey ? 1 : frame, cur = item.trim[which];
+    const map = { ArrowLeft: cur - step, ArrowDown: cur - step, ArrowRight: cur + step, ArrowUp: cur + step, Home: 0, End: D };
+    if (e.key in map) { e.preventDefault(); apply(which, map[e.key]); }
+  }));
+
+  // typed times
+  [[$(".ts", el), "start"], [$(".te", el), "end"]].forEach(([inp, which]) => {
+    inp.addEventListener("change", () => {
+      const v = parseTime(inp.value);
+      if (isNaN(v)) { syncTrimUI(item); inp.classList.add("bad"); setTimeout(() => inp.classList.remove("bad"), 1200); return; }
+      apply(which, v);
+    });
+    inp.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); inp.blur(); } });
+  });
+
+  // playhead helpers
+  $(".setStart", el).addEventListener("click", () => apply("start", vid.currentTime || 0, false));
+  $(".setEnd", el).addEventListener("click", () => apply("end", vid.currentTime || D, false));
+  $(".playSel", el).addEventListener("click", () => {
+    if (!item.srcUrl) return;
+    vid.currentTime = item.trim.start; item.playingSel = true; vid.play().catch(() => {});
+  });
+  $(".resetTrim", el).addEventListener("click", () => { apply("start", 0, false); apply("end", D, false); });
+  const movePh = () => { ph.style.left = (vid.currentTime / D * 100) + "%"; };
+  vid.addEventListener("timeupdate", () => {
+    movePh();
+    if (item.playingSel && vid.currentTime >= item.trim.end) { vid.pause(); item.playingSel = false; }
+  });
+  vid.addEventListener("seeked", movePh);
+  vid.addEventListener("pause", () => { item.playingSel = false; });
+  syncTrimUI(item);
+}
+
 function removeItem(item) {
   if (item.state === "converting") return;
+  if (item.srcUrl) URL.revokeObjectURL(item.srcUrl);
   if (item.url) URL.revokeObjectURL(item.url);
   item.el.remove(); items.splice(items.indexOf(item), 1); updateToolbar();
 }
@@ -2294,7 +2448,7 @@ function updateToolbar() {
 }
 
 function outName(item) {
-  let name = $("input[type=text]", item.el).value.trim() || `${item.base}_small.mp4`;
+  let name = $(".fname", item.el).value.trim() || `${item.base}_small.mp4`;
   name = name.replace(/[\\/:*?"<>|]+/g, "_");
   if (!/\.mp4$/i.test(name)) name += ".mp4";
   return name;
@@ -2472,6 +2626,17 @@ async function convert(item) {
     const ctx = canvas.getContext("2d", { alpha: false });
     ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
 
+    // Trim window
+    const vs = d.vSamples;
+    const ctsMin = vs.reduce((m, s) => Math.min(m, s.cts), Infinity);
+    const secOf = s => (s.cts - ctsMin) / s.timescale;
+    const tS = p.trimmed ? item.trim.start : 0, tE = p.trimmed ? item.trim.end : Infinity;
+    const winStartUs = Math.round(tS * 1e6), winEndUs = p.trimmed ? Math.round(tE * 1e6) : Infinity;
+    let firstIdx = vs.findIndex(s => s.is_sync);
+    if (firstIdx < 0) throw new Error("No keyframe found in the video.");
+    for (let i = firstIdx; i < vs.length; i++) if (vs[i].is_sync && secOf(vs[i]) <= tS + 1e-6) firstIdx = i;
+    const winFrames = Math.max(1, vs.filter(s => { const t = secOf(s); return t >= tS - 0.0005 && t < tE - 0.0005; }).length);
+
     let failure = null, encoded = 0, decodedCount = 0;
     const gop = Math.max(1, Math.round(src.fps * 2));
     encoder = new VideoEncoder({
@@ -2482,8 +2647,9 @@ async function convert(item) {
     decoder = new VideoDecoder({
       output: frame => {
         try {
+          if (frame.timestamp < winStartUs - 500 || frame.timestamp >= winEndUs - 500) return;
           ctx.drawImage(frame, 0, 0, p.ow, p.oh);
-          const init = { timestamp: frame.timestamp };
+          const init = { timestamp: frame.timestamp - winStartUs };
           if (frame.duration) init.duration = frame.duration;
           const nf = new VideoFrame(canvas, init);
           encoder.encode(nf, { keyFrame: decodedCount % gop === 0 });
@@ -2503,14 +2669,12 @@ async function convert(item) {
       t = setTimeout(f, 30);
     });
 
-    const vs = d.vSamples;
-    const ctsMin = vs.reduce((m, s) => Math.min(m, s.cts), Infinity);
-    let started = false, lastUi = 0;
+    let lastUi = 0;
     setStatus(item, "Encoding…");
-    for (let i = 0; i < vs.length; i++) {
+    for (let i = firstIdx; i < vs.length; i++) {
       if (failure) throw failure;
       const s = vs[i];
-      if (!started) { if (!s.is_sync) continue; started = true; }
+      if (secOf(s) >= tE + 0.5) break;
       while (decoder.decodeQueueSize > 6 || encoder.encodeQueueSize > 6) { await waitQueues(); if (failure) throw failure; }
       decoder.decode(new EncodedVideoChunk({
         type: s.is_sync ? "key" : "delta",
@@ -2521,7 +2685,7 @@ async function convert(item) {
       const now = performance.now();
       if (now - lastUi > 150) {
         lastUi = now;
-        const frac = encoded / vs.length;
+        const frac = Math.min(1, encoded / winFrames);
         fill.style.width = (frac * 100).toFixed(1) + "%";
         const speed = (encoded / src.fps) / ((now - t0) / 1000);
         setStatus(item, `Encoding… ${Math.round(frac * 100)} % · ${speed.toFixed(1)}× real time`);
@@ -2532,11 +2696,12 @@ async function convert(item) {
     if (failure) throw failure;
 
     if (audioCodec) {
-      const as = d.aSamples;
-      const aMin = as.reduce((m, s) => Math.min(m, s.cts), Infinity);
+      const aMin = d.aSamples.reduce((m, s) => Math.min(m, s.cts), Infinity);
+      const aSec = s => (s.cts - aMin) / s.timescale;
+      const as = d.aSamples.filter(s => aSec(s) >= tS && aSec(s) < tE);
       as.forEach((s, i) => {
         const meta = i === 0 ? { decoderConfig: Object.assign({ codec: audioCodec === "aac" ? d.a.codec : "opus", numberOfChannels: d.aChannels, sampleRate: d.aRate }, d.aDesc ? { description: d.aDesc } : {}) } : undefined;
-        muxer.addAudioChunkRaw(s.data, s.is_sync ? "key" : "delta", Math.round((s.cts - aMin) * 1e6 / s.timescale), Math.round(s.duration * 1e6 / s.timescale), meta);
+        muxer.addAudioChunkRaw(s.data, s.is_sync ? "key" : "delta", Math.round((aSec(s) - tS) * 1e6), Math.round(s.duration * 1e6 / s.timescale), meta);
       });
     }
     muxer.finalize();
@@ -2550,7 +2715,7 @@ async function convert(item) {
     const pctText = pct >= 0 ? `${pct} % smaller` : `${-pct} % larger`;
     const over16 = item.blob.size > 16e6;
     setStatus(item, `${fmtMB(item.file.size)} → ${fmtMB(item.blob.size)} (${pctText}) · ${p.ow}×${p.oh} · ${secs.toFixed(1)} s` +
-      (audioCodec ? " · with audio" : " · no audio") + (over16 ? " · over 16 MB, WhatsApp may re-compress it" : ""), over16 ? "warn" : "ok");
+      (audioCodec ? " · with audio" : " · no audio") + (p.trimmed ? ` · trimmed ${fmtT(tS)}–${fmtT(tE)}` : "") + (over16 ? " · over 16 MB, WhatsApp may re-compress it" : ""), over16 ? "warn" : "ok");
     setPill(item, "Done", "done");
     const vid = document.createElement("video");
     vid.className = "preview"; vid.controls = true; vid.playsInline = true; vid.preload = "metadata"; vid.src = item.url;
